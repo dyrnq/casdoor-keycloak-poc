@@ -134,6 +134,44 @@ Each E2E script verifies:
 
 Any failed step fails the workflow, which then dumps the container and app logs.
 
+## High Availability (HA)
+
+A separate Compose file, `docker-compose.ha.yml`, runs each IdP with shared state and two replicas behind an nginx load balancer:
+
+| Stack | Components | Shared state | Replica host ports |
+| --- | --- | --- | --- |
+| Casdoor | `casdoor-mysql` + `casdoor-redis` + `casdoor-1` / `casdoor-2` + `casdoor-lb` | MySQL database + Redis sessions | `8011`, `8012` |
+| Keycloak | `keycloak-postgres` + `keycloak-1` / `keycloak-2` + `keycloak-lb` | PostgreSQL database + embedded Infinispan (custom TCPPING stack) | HTTP `8091`/`8092`, management `8191`/`8192` |
+
+Load balancers: Casdoor `http://localhost:8000`, Keycloak `http://localhost:8081`.
+
+### Start the HA stack
+
+```bash
+docker compose -f docker-compose.ha.yml up -d
+```
+
+Start only one stack by naming its services, for example `docker compose -f docker-compose.ha.yml up -d casdoor-mysql casdoor-redis casdoor-1 casdoor-2 casdoor-lb`.
+
+### Verify HA
+
+Build the app, start the two Solon app instances (ports `8080` / `9090`), then run:
+
+```bash
+python3 scripts/e2e_ha.py
+```
+
+`scripts/e2e_ha.py` first checks every replica's health endpoint, then runs the regular `scripts/e2e_casdoor.py` and `scripts/e2e_keycloak.py` through the load balancers. With nginx round-robin, the first login and the second SSO login can be served by different replicas, proving the shared state works across replicas.
+
+### HA notes
+
+- Casdoor replicas share one MySQL database and one Redis (`redisEndpoint`) so the SSO session survives on either replica.
+- Keycloak replicas share one PostgreSQL database and form an embedded Infinispan cluster (`KC_CACHE=ispn`, `KC_CACHE_STACK=tcpping`). `docker/keycloak/cache-ispn.xml` defines the `tcpping` JGroups stack, which discovers peers through static `TCPPING` hostnames instead of multicast, and is loaded via `KC_CACHE_CONFIG_FILE=cache-ispn.xml`.
+- `keycloak-1` imports the realm (`--import-realm`); `keycloak-2` starts after `keycloak-1` is healthy and reuses the imported realm.
+- Keycloak runs in production mode (`start`) with `--health-enabled=true`, so `/health/live` and `/health/ready` are served from the management port `9000`; HTTP is enabled explicitly (`--http-enabled=true`) and hostname checks are relaxed (`--hostname-strict=false`) for this POC.
+- Replica host ports are exposed only so the HA script can probe each replica directly: Casdoor `8011`/`8012` (HTTP) and Keycloak `8091`/`8092` (HTTP) plus `8191`/`8192` (management). Apps should talk to the load-balancer ports (`8000`, `8081`).
+- Database and session data persist in the named volumes `casdoor-mysql-data`, `casdoor-redis-data`, and `keycloak-postgres-data`.
+
 ## Notes
 
 - This is a POC: `id_token` is only checked for `nonce`, and **the signature is not verified**. Production use should add full OIDC validation (JWKS, `iss` / `aud` / `exp`, etc.).
