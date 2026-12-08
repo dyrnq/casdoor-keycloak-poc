@@ -1,0 +1,64 @@
+name: Keycloak POC
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  keycloak-poc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Start Keycloak
+        run: |
+          docker run -d --name keycloak \
+            -p 8081:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+            -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            -v "$PWD/docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro" \
+            quay.io/keycloak/keycloak:26.0 start-dev --import-realm
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8081/realms/poc >/dev/null 2>&1; then
+              echo "Keycloak is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs keycloak
+          exit 1
+
+      - name: Build Solon app
+        run: mvn -B -ntp package
+
+      - name: Run Keycloak SSO E2E flow
+        run: |
+          SERVER_PORT=8080 APP_BASE_URL=http://localhost:8080 SESSION_COOKIE_NAME=SOLONID_1 \
+            java -jar target/app.jar > /tmp/app1.log 2>&1 &
+          APP1_PID=$!
+
+          SERVER_PORT=9090 APP_BASE_URL=http://localhost:9090 SESSION_COOKIE_NAME=SOLONID_2 \
+            java -jar target/app.jar > /tmp/app2.log 2>&1 &
+          APP2_PID=$!
+
+          trap 'kill $APP1_PID $APP2_PID 2>/dev/null || true' EXIT
+
+          APP_BASE_URL=http://localhost:8080 \
+          APP_BASE_URL_2=http://localhost:9090 \
+          python3 scripts/e2e_keycloak.py
+
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          docker logs keycloak 2>&1 || true
+          cat /tmp/app1.log 2>/dev/null || true
+          cat /tmp/app2.log 2>/dev/null || true
