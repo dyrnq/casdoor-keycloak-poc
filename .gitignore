@@ -1,0 +1,9 @@
+target/
+*.class
+*.log
+.DS_Store
+.idea/
+*.iml
+.vscode/
+__pycache__/
+*.py[cod]
