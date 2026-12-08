@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Keycloak embedded Infinispan configuration for Docker Compose.
+
+  The stock `tcp` JGroups stack uses multicast MPING, which is not usable on a
+  plain Docker bridge network. This file defines a `tcpping` stack that
+  discovers peers through static TCPPING hostnames instead.
+-->
+<infinispan
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns:jgroups="urn:org:jgroups"
+        xsi:schemaLocation="urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd"
+        xmlns="urn:infinispan:config:15.0">
+
+    <jgroups>
+        <stack name="tcpping">
+            <jgroups:TCP bind_addr="${jgroups.bind.address,jgroups.tcp.address:SITE_LOCAL}"
+                         bind_port="${jgroups.bind.port,jgroups.tcp.port:7800}"
+                         diag.enabled="${jgroups.diag.enabled:false}"
+                         thread_naming_pattern="pl"
+                         send_buf_size="640k"
+                         sock_conn_timeout="300"
+                         linger="${jgroups.tcp.linger:-1}"
+                         bundler_type="${jgroups.bundler.type:transfer-queue}"
+                         bundler.max_size="${jgroups.bundler.max_size:64000}"
+                         non_blocking_sends="${jgroups.non_blocking_sends:false}"
+                         thread_pool.min_threads="${jgroups.thread_pool.min_threads:0}"
+                         thread_pool.max_threads="${jgroups.thread_pool.max_threads:200}"
+                         thread_pool.keep_alive_time="60000"
+                         thread_pool.thread_dumps_threshold="${jgroups.thread_dumps_threshold:10000}"
+                         use_virtual_threads="${jgroups.thread.virtual,org.infinispan.threads.virtual:false}"/>
+            <jgroups:RED/>
+            <jgroups:TCPPING initial_hosts="${jgroups.tcpping.initial_hosts:keycloak-1[7800],keycloak-2[7800]}"
+                             port_range="0"
+                            />
+            <jgroups:MERGE3 min_interval="10000"
+                            max_interval="30000"/>
+            <jgroups:FD_SOCK2 offset="${jgroups.fd.port-offset:50000}"/>
+            <jgroups:FD_ALL3/>
+            <jgroups:VERIFY_SUSPECT2 timeout="1000"/>
+            <jgroups:pbcast.NAKACK2 use_mcast_xmit="false"
+                                    xmit_interval="200"
+                                    xmit_table_num_rows="50"
+                                    xmit_table_msgs_per_row="1024"
+                                    xmit_table_max_compaction_time="30000"
+                                    resend_last_seqno="true"/>
+            <jgroups:UNICAST3 conn_close_timeout="5000"
+                              xmit_interval="200"
+                              xmit_table_num_rows="50"
+                              xmit_table_msgs_per_row="1024"
+                              xmit_table_max_compaction_time="30000"/>
+            <jgroups:pbcast.STABLE desired_avg_gossip="5000"
+                                   max_bytes="1M"/>
+            <jgroups:pbcast.GMS print_local_addr="false"
+                                join_timeout="${jgroups.join_timeout:2000}"/>
+            <jgroups:UFC max_credits="${jgroups.max_credits:4m}"
+                         min_threshold="0.40"/>
+            <jgroups:MFC max_credits="${jgroups.max_credits:4m}"
+                         min_threshold="0.40"/>
+            <jgroups:FRAG4 frag_size="${jgroups.frag_size:60000}"/>
+        </stack>
+    </jgroups>
+
+    <cache-container name="keycloak">
+        <transport lock-timeout="60000" stack="tcpping"/>
+        <local-cache name="realms" simple-cache="true">
+            <encoding>
+                <key media-type="application/x-java-object"/>
+                <value media-type="application/x-java-object"/>
+            </encoding>
+            <memory max-count="10000"/>
+        </local-cache>
+        <local-cache name="users" simple-cache="true">
+            <encoding>
+                <key media-type="application/x-java-object"/>
+                <value media-type="application/x-java-object"/>
+            </encoding>
+            <memory max-count="10000"/>
+        </local-cache>
+        <distributed-cache name="sessions" owners="1">
+            <expiration lifespan="-1"/>
+            <memory max-count="10000"/>
+        </distributed-cache>
+        <distributed-cache name="authenticationSessions" owners="2">
+            <expiration lifespan="-1"/>
+        </distributed-cache>
+        <distributed-cache name="offlineSessions" owners="1">
+            <expiration lifespan="-1"/>
+            <memory max-count="10000"/>
+        </distributed-cache>
+        <distributed-cache name="clientSessions" owners="1">
+            <expiration lifespan="-1"/>
+            <memory max-count="10000"/>
+        </distributed-cache>
+        <distributed-cache name="offlineClientSessions" owners="1">
+            <expiration lifespan="-1"/>
+            <memory max-count="10000"/>
+        </distributed-cache>
+        <distributed-cache name="loginFailures" owners="2">
+            <expiration lifespan="-1"/>
+        </distributed-cache>
+        <local-cache name="authorization" simple-cache="true">
+            <encoding>
+                <key media-type="application/x-java-object"/>
+                <value media-type="application/x-java-object"/>
+            </encoding>
+            <memory max-count="10000"/>
+        </local-cache>
+        <replicated-cache name="work">
+            <expiration lifespan="-1"/>
+        </replicated-cache>
+        <local-cache name="keys" simple-cache="true">
+            <encoding>
+                <key media-type="application/x-java-object"/>
+                <value media-type="application/x-java-object"/>
+            </encoding>
+            <expiration max-idle="3600000"/>
+            <memory max-count="1000"/>
+        </local-cache>
+        <distributed-cache name="actionTokens" owners="2">
+            <encoding>
+                <key media-type="application/x-java-object"/>
+                <value media-type="application/x-java-object"/>
+            </encoding>
+            <expiration max-idle="-1" lifespan="-1" interval="300000"/>
+            <memory max-count="-1"/>
+        </distributed-cache>
+    </cache-container>
+</infinispan>

@@ -1,0 +1,216 @@
+name: casdoor-keycloak-ha
+
+services:
+  # ---------------------------------------------------------------
+  # Casdoor HA: shared MySQL + shared Redis + 2 stateless replicas
+  # ---------------------------------------------------------------
+  casdoor-mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: casdoor
+      MYSQL_DATABASE: casdoor
+    volumes:
+      - casdoor-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pcasdoor"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  casdoor-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - casdoor-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  casdoor-1:
+    image: casbin/casdoor-all-in-one:latest
+    depends_on:
+      casdoor-mysql:
+        condition: service_healthy
+      casdoor-redis:
+        condition: service_healthy
+    ports:
+      - "8011:8000"
+    environment:
+      driverName: mysql
+      dataSourceName: root:casdoor@tcp(casdoor-mysql:3306)/
+      dbName: casdoor
+      redisEndpoint: casdoor-redis:6379
+      initDataFile: /init_data.json
+      initDataNewOnly: "true"
+      initAdminPassword: "123"
+    volumes:
+      - ./docker/casdoor/init_data.json:/init_data.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+  casdoor-2:
+    image: casbin/casdoor-all-in-one:latest
+    depends_on:
+      casdoor-mysql:
+        condition: service_healthy
+      casdoor-redis:
+        condition: service_healthy
+      casdoor-1:
+        condition: service_healthy
+    ports:
+      - "8012:8000"
+    environment:
+      driverName: mysql
+      dataSourceName: root:casdoor@tcp(casdoor-mysql:3306)/
+      dbName: casdoor
+      redisEndpoint: casdoor-redis:6379
+      initDataFile: /init_data.json
+      initDataNewOnly: "true"
+      initAdminPassword: "123"
+    volumes:
+      - ./docker/casdoor/init_data.json:/init_data.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+  casdoor-lb:
+    image: nginx:1.27-alpine
+    depends_on:
+      casdoor-1:
+        condition: service_healthy
+      casdoor-2:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./docker/nginx/casdoor-lb.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------
+  # Keycloak HA: shared PostgreSQL + embedded Infinispan (2 replicas)
+  # ---------------------------------------------------------------
+  keycloak-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - keycloak-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  keycloak-1:
+    image: quay.io/keycloak/keycloak:26.0
+    command:
+      - start
+      - --http-enabled=true
+      - --hostname-strict=false
+      - --proxy-headers=xforwarded
+      - --health-enabled=true
+      - --import-realm
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+    ports:
+      - "8091:8080"
+      - "8191:9000"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_CACHE: ispn
+      KC_CACHE_STACK: tcpping
+      KC_CACHE_CONFIG_FILE: cache-ispn.xml
+    volumes:
+      - ./docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ./docker/keycloak/cache-ispn.xml:/opt/keycloak/conf/cache-ispn.xml:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep -q 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+
+  keycloak-2:
+    image: quay.io/keycloak/keycloak:26.0
+    command:
+      - start
+      - --http-enabled=true
+      - --hostname-strict=false
+      - --proxy-headers=xforwarded
+      - --health-enabled=true
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+      keycloak-1:
+        condition: service_healthy
+    ports:
+      - "8092:8080"
+      - "8192:9000"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_CACHE: ispn
+      KC_CACHE_STACK: tcpping
+      KC_CACHE_CONFIG_FILE: cache-ispn.xml
+    volumes:
+      - ./docker/keycloak/cache-ispn.xml:/opt/keycloak/conf/cache-ispn.xml:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep -q 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+
+  keycloak-lb:
+    image: nginx:1.27-alpine
+    depends_on:
+      keycloak-1:
+        condition: service_healthy
+      keycloak-2:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./docker/nginx/keycloak-lb.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+
+volumes:
+  casdoor-mysql-data:
+  casdoor-redis-data:
+  keycloak-postgres-data:
