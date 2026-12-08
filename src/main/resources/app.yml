@@ -1,0 +1,22 @@
+server.port: ${SERVER_PORT:8080}
+server.session.cookieName: ${SESSION_COOKIE_NAME:SOLONID}
+
+app.base-url: ${APP_BASE_URL:http://localhost:8080}
+
+oidc:
+  casdoor:
+    enabled: ${CASDOOR_ENABLED:true}
+    client-id: ${CASDOOR_CLIENT_ID:poc-client}
+    client-secret: ${CASDOOR_CLIENT_SECRET:poc-secret}
+    authorization-uri: ${CASDOOR_AUTHORIZATION_URI:http://localhost:8000/login/oauth/authorize}
+    token-uri: ${CASDOOR_TOKEN_URI:http://localhost:8000/api/login/oauth/access_token}
+    userinfo-uri: ${CASDOOR_USERINFO_URI:http://localhost:8000/api/userinfo}
+    scope: ${CASDOOR_SCOPE:openid profile email}
+  keycloak:
+    enabled: ${KEYCLOAK_ENABLED:true}
+    client-id: ${KEYCLOAK_CLIENT_ID:poc-client}
+    client-secret: ${KEYCLOAK_CLIENT_SECRET:poc-secret}
+    authorization-uri: ${KEYCLOAK_AUTHORIZATION_URI:http://localhost:8081/realms/poc/protocol/openid-connect/auth}
+    token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8081/realms/poc/protocol/openid-connect/token}
+    userinfo-uri: ${KEYCLOAK_USERINFO_URI:http://localhost:8081/realms/poc/protocol/openid-connect/userinfo}
+    scope: ${KEYCLOAK_SCOPE:openid profile email}
