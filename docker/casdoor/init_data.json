@@ -1,0 +1,44 @@
+{
+  "applications": [
+    {
+      "owner": "admin",
+      "name": "app-poc",
+      "displayName": "Casdoor POC Application",
+      "category": "Default",
+      "type": "All",
+      "organization": "built-in",
+      "cert": "cert-built-in",
+      "clientId": "poc-client",
+      "clientSecret": "poc-secret",
+      "enablePassword": true,
+      "enableSignUp": false,
+      "providers": [],
+      "signinMethods": [
+        {
+          "name": "Password",
+          "displayName": "Password",
+          "rule": "All"
+        }
+      ],
+      "signupItems": [],
+      "signinItems": [],
+      "grantTypes": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "scopes": [],
+      "redirectUris": [
+        "http://localhost:8080/login/oauth2/code/casdoor",
+        "http://localhost:9090/login/oauth2/code/casdoor"
+      ],
+      "tags": [],
+      "tokenFields": [],
+      "expireInHours": 168,
+      "refreshExpireInHours": 168,
+      "cookieExpireInHours": 720,
+      "tokenFormat": "JWT",
+      "tokenSigningMethod": "RS256",
+      "enableSigninSession": true
+    }
+  ]
+}
